@@ -1,0 +1,16 @@
+/target/
+**/*.rs.bk
+config.toml
+!/.cargo/config.toml
+portable
+/screenshots/
+/capturas/
+*.png
+!assets/**
+*.tmp
+*.log
+*.bak
+.env
+Thumbs.db
+desktop.ini
+.DS_Store
