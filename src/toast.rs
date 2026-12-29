@@ -1,6 +1,7 @@
 use crate::{
     capture::{self, Shot},
     config::Config,
+    storage,
     ui::{self, Surface, Window, wide},
 };
 use std::{
@@ -32,28 +33,67 @@ pub enum Last {
 
 impl Last {
     pub fn open(&mut self, config: &Config) -> io::Result<()> {
+        self.launch(config, false)
+    }
+
+    pub fn edit(&mut self, config: &Config) -> io::Result<()> {
+        self.launch(config, true)
+    }
+
+    pub fn file_path(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => Some(path.as_path()),
+            Self::Memory(_) => None,
+        }
+    }
+
+    pub fn to_pin_source(&self) -> io::Result<(Shot, Option<PathBuf>)> {
+        match self {
+            Self::File(path) => Ok((Shot::load_png(path)?, Some(path.clone()))),
+            Self::Memory(shot) => Ok((shot.clone(), None)),
+        }
+    }
+
+    fn launch(&mut self, config: &Config, edit: bool) -> io::Result<()> {
         if let Self::Memory(shot) = self {
-            let path = shot.save(&env::temp_dir().join("fastshot"))?;
+            let path = shot.save(&storage::temp_dir())?;
             *self = Self::File(path);
         }
         if let Self::File(path) = self {
-            if !path.is_file() {
-                return Err(io::Error::other(
-                    "La última captura ya no está en su carpeta.",
-                ));
-            }
-            if let Some(viewer) = viewer(&config.viewer_path) {
-                Command::new(viewer).arg(path).spawn()?;
-            } else {
-                shell_open(path)?;
-            }
+            launch_path(path, config, edit)?;
         }
         Ok(())
     }
 }
 
-fn viewer(configured: &Path) -> Option<PathBuf> {
-    let explicit = std::path::absolute(configured).ok().filter(|p| p.is_file());
+pub fn launch_path(path: &Path, config: &Config, edit: bool) -> io::Result<()> {
+    if !path.is_file() {
+        return Err(io::Error::other(
+            "La última captura ya no está en su carpeta.",
+        ));
+    }
+    if let Some(viewer) = find_viewer(&config.viewer_path, edit) {
+        let mut command = Command::new(viewer);
+        if edit {
+            command.arg("--edit");
+        }
+        command.arg(path).spawn()?;
+    } else {
+        shell_open(path)?;
+    }
+    Ok(())
+}
+
+fn is_fastview(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.to_ascii_lowercase().starts_with("fastview"))
+}
+
+fn find_viewer(configured: &Path, only_fastview: bool) -> Option<PathBuf> {
+    let explicit = std::path::absolute(configured)
+        .ok()
+        .filter(|p| p.is_file() && (!only_fastview || is_fastview(p)));
     explicit
         .or_else(|| {
             env::current_exe()
@@ -111,6 +151,8 @@ pub fn open_folder(config: &Config, select: Option<&Last>) -> io::Result<()> {
 
 pub enum Action {
     Open,
+    Edit,
+    Pin,
     Folder,
 }
 
@@ -118,6 +160,8 @@ pub struct Toast {
     window: Window,
     close: RECT,
     folder: RECT,
+    pin: RECT,
+    edit: RECT,
     timer: usize,
     remaining: Duration,
     started: Option<Instant>,
@@ -133,6 +177,8 @@ impl Toast {
             )?,
             close: RECT::default(),
             folder: RECT::default(),
+            pin: RECT::default(),
+            edit: RECT::default(),
             timer: 0,
             remaining: Duration::ZERO,
             started: None,
@@ -193,9 +239,13 @@ impl Toast {
             bounds,
             close,
             folder,
+            pin,
+            edit,
         } = render(shot, number, saved, copied, dpi)?;
         self.close = close;
         self.folder = folder;
+        self.pin = pin;
+        self.edit = edit;
         let position = ui::rect(
             work.right - bounds.right - s(16),
             work.bottom - bounds.bottom - s(16),
@@ -244,6 +294,12 @@ impl Toast {
                 if unsafe { PtInRect(&self.folder, pt) } != 0 {
                     return Ok(Some(Action::Folder));
                 }
+                if unsafe { PtInRect(&self.pin, pt) } != 0 {
+                    return Ok(Some(Action::Pin));
+                }
+                if unsafe { PtInRect(&self.edit, pt) } != 0 {
+                    return Ok(Some(Action::Edit));
+                }
                 return Ok(Some(Action::Open));
             }
             _ => {}
@@ -287,12 +343,28 @@ struct Card {
     bounds: RECT,
     close: RECT,
     folder: RECT,
+    pin: RECT,
+    edit: RECT,
+}
+
+fn pill(frame: &Surface, rect: RECT, label: &str, dpi: u32) -> io::Result<()> {
+    let s = |v| ui::scale(v, dpi);
+    let border = s(1).max(1);
+    let outer = RECT {
+        left: rect.left - border,
+        top: rect.top - border,
+        right: rect.right + border,
+        bottom: rect.bottom + border,
+    };
+    frame.rounded(outer, s(7), ui::rgb(59, 68, 78))?;
+    frame.rounded(rect, s(6), ui::rgb(36, 42, 51))?;
+    frame.text(rect, label, s(13), ui::WHITE, true)
 }
 
 fn render(shot: &Shot, number: u64, saved: bool, copied: bool, dpi: u32) -> io::Result<Card> {
     let s = |v| ui::scale(v, dpi);
     let area = |x, y, w, h| ui::rect(s(x), s(y), s(w), s(h));
-    let bounds = area(0, 0, 392, 124);
+    let bounds = area(0, 0, 404, 124);
     let frame = Surface::new(bounds.right, bounds.bottom)?;
     frame.fill(bounds, ui::PANEL)?;
     frame.frame(bounds, ui::rgb(59, 68, 78))?;
@@ -315,15 +387,21 @@ fn render(shot: &Shot, number: u64, saved: bool, copied: bool, dpi: u32) -> io::
         ui::rgb(177, 190, 204),
         false,
     )?;
-    let folder = area(147, 77, 133, 32);
+    let folder = area(147, 79, 98, 28);
     frame.text(folder, "Abrir carpeta", s(14), ui::ACCENT, false)?;
-    let close = area(347, 4, 40, 40);
+    let pin = area(254, 79, 56, 28);
+    pill(&frame, pin, "Fijar", dpi)?;
+    let edit = area(318, 79, 64, 28);
+    pill(&frame, edit, "Editar", dpi)?;
+    let close = area(359, 4, 40, 40);
     frame.text(close, "×", s(23), ui::WHITE, true)?;
     Ok(Card {
         frame,
         bounds,
         close,
         folder,
+        pin,
+        edit,
     })
 }
 
@@ -339,11 +417,32 @@ fn preview_scales_image_and_buttons_without_opening_a_window() {
     for dpi in [96, 144, 192] {
         let mut card = render(&shot, 20, dpi == 96, true, dpi).unwrap();
         let s = |v| ui::scale(v, dpi);
-        assert_eq!((card.bounds.right, card.bounds.bottom), (s(392), s(124)));
-        assert!(card.close.right <= card.bounds.right && card.folder.bottom <= card.bounds.bottom);
-        assert!(card.folder.right < card.close.left);
+        assert_eq!((card.bounds.right, card.bounds.bottom), (s(404), s(124)));
+        assert!(card.close.right <= card.bounds.right && card.edit.bottom <= card.bounds.bottom);
+        assert!(card.folder.right < card.pin.left);
+        assert!(card.pin.right < card.edit.left);
+        assert!(card.edit.right <= card.bounds.right);
+        assert!(card.close.bottom < card.edit.top);
         let pixels = card.frame.pixels().unwrap();
         let center = (s(62) * card.bounds.right + s(74)) as usize * 4;
         assert_eq!(&pixels[center..center + 3], &[175, 60, 30]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn fastview_detection_matches_fastview_executables_only() {
+    assert!(is_fastview(Path::new(r"C:\tools\fastview.exe")));
+    assert!(is_fastview(Path::new(r"D:\bin\FastView-dev.exe")));
+    assert!(!is_fastview(Path::new(r"C:\Windows\System32\mspaint.exe")));
+
+    let dir = storage::test_dir("viewer");
+    let custom = dir.join("custom_viewer.exe");
+    let fastview = dir.join("fastview.exe");
+    fs::write(&custom, b"").unwrap();
+    fs::write(&fastview, b"").unwrap();
+    assert_eq!(find_viewer(&custom, false), Some(custom.clone()));
+    assert_ne!(find_viewer(&custom, true), Some(custom));
+    assert_eq!(find_viewer(&fastview, true), Some(fastview));
+    fs::remove_dir_all(dir).unwrap();
 }

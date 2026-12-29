@@ -6,6 +6,7 @@ mod config;
 mod hotkey;
 mod mode_bar;
 mod overlay;
+mod pin;
 mod storage;
 mod targets;
 mod toast;
@@ -16,6 +17,7 @@ use crate::{
     config::Config,
     hotkey::Registration,
     overlay::Overlay,
+    pin::Pins,
     toast::{Last, Toast},
     tray::{Command as MenuCommand, Tray},
     ui::Window,
@@ -136,7 +138,10 @@ fn run() -> io::Result<()> {
     loop {
         match unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) } {
             -1 => return Err(io::Error::last_os_error()),
-            0 => return Ok(()),
+            0 => {
+                app.cleanup_on_exit();
+                return Ok(());
+            }
             _ => {}
         }
         if let Err(err) = app.handle(&msg) {
@@ -151,6 +156,7 @@ struct App {
     tray: Tray,
     overlay: Overlay,
     toast: Toast,
+    pins: Pins,
     config: Config,
     hotkey: Option<Registration>,
     last: Option<Last>,
@@ -159,6 +165,7 @@ struct App {
 
 impl App {
     fn new(hwnd: HWND) -> io::Result<Self> {
+        storage::cleanup_temp_dir(&storage::temp_dir(), storage::DEFAULT_TEMP_MAX_AGE);
         let tray = Tray::new(hwnd)?;
         let path = config::path()?;
         let config = match Config::load(&path) {
@@ -196,11 +203,33 @@ impl App {
             tray,
             overlay: Overlay::new()?,
             toast: Toast::new()?,
+            pins: Pins::new(),
             config,
             hotkey,
             last: None,
             count: 0,
         })
+    }
+
+    fn cleanup_on_exit(&self) {
+        let active = if self.toast.visible() {
+            self.last.as_ref().and_then(Last::file_path)
+        } else {
+            None
+        };
+        storage::cleanup_temp_dir_except(
+            &storage::temp_dir(),
+            storage::DEFAULT_TEMP_MAX_AGE,
+            active,
+        );
+    }
+
+    fn pin_last(&mut self) -> io::Result<()> {
+        if let Some(last) = &self.last {
+            let (shot, file) = last.to_pin_source()?;
+            self.pins.add(shot, file)?;
+        }
+        Ok(())
     }
 
     fn start(&mut self) -> io::Result<()> {
@@ -274,6 +303,7 @@ impl App {
                     last.open(&self.config)?;
                 }
             }
+            MenuCommand::Pin => self.pin_last()?,
             MenuCommand::Folder => toast::open_folder(&self.config, None)?,
             MenuCommand::SetHotkey(name) => {
                 let key = name.parse()?;
@@ -340,13 +370,21 @@ impl App {
             }
         }
         if id == ui::PAINT_FAILED {
-            self.toast.hide();
+            if self.pins.owns(msg.hwnd) {
+                self.pins.close(msg.hwnd);
+            } else {
+                self.toast.hide();
+            }
             return Err(io::Error::other("Windows no pudo pintar la ventana."));
         }
         if self.overlay.accepts(msg) {
             if let Some(shot) = self.overlay.handle(msg)? {
                 self.finish(shot)?;
             }
+            return Ok(());
+        }
+        if self.pins.accepts(msg) {
+            self.pins.handle(msg, &self.config)?;
             return Ok(());
         }
         if msg.hwnd == self.toast.hwnd()
@@ -361,6 +399,12 @@ impl App {
         {
             match self.toast.handle(msg)? {
                 Some(toast::Action::Open) => self.command(MenuCommand::Open)?,
+                Some(toast::Action::Edit) => {
+                    if let Some(last) = &mut self.last {
+                        last.edit(&self.config)?;
+                    }
+                }
+                Some(toast::Action::Pin) => self.pin_last()?,
                 Some(toast::Action::Folder) => {
                     toast::open_folder(&self.config, self.last.as_ref())?
                 }

@@ -10,11 +10,11 @@ Capturas de región, ventana y pantalla para Windows 10 y 11 x64. Pulsa **Alt + 
 2. Pulsa el atajo, haz clic en el icono o ejecuta `fastshot.exe --capture`. Si ya está abierto, la segunda instancia envía la solicitud a la primera y termina.
 3. Arrastra el botón izquierdo para capturar una región o elige otro modo en la barra superior. El rótulo muestra el tamaño en píxeles físicos.
 4. Pega con **Ctrl + V** o haz clic en la vista previa para abrir la captura. El aviso aparece en el monitor del puntero, se reemplaza con cada captura y pausa su temporizador al pasar el puntero por encima. El contador se reinicia al salir.
-5. Usa **Abrir carpeta** para localizar el PNG en el Explorador o **×** para descartar el aviso. Puedes volver a abrir la última captura desde el menú del icono.
+5. En el aviso puedes usar **Fijar** para mantener la imagen flotando en pantalla, **Editar** para abrirla directamente en modo edición, **Abrir carpeta** para localizar el PNG en el Explorador o **×** para descartar el aviso. Desde el menú del icono también puedes volver a abrir o **Fijar última captura**.
 
 El menú contextual permite cambiar el atajo al instante, activar o desactivar el guardado, abrir la configuración y salir. Los ajustes del menú se guardan al aplicarlos. Si una combinación está ocupada, elige otra en la bandeja. El programa conserva el atajo activo cuando falla un cambio.
 
-## Modos de captura · v0.1.1
+## Modos de captura · v0.1.2
 
 ![Barra de fastshot con Región seleccionada](assets/mode-bar.png)
 
@@ -27,6 +27,16 @@ La barra se centra en el monitor del puntero. Pasa el ratón sobre un botón par
 | **3** | Pantalla completa | Haz clic en el monitor que quieras capturar. Con varios monitores, pulsa **Todas** para capturar el escritorio virtual completo. |
 | **Esc** | Cancelar | También puedes usar el clic derecho o **×**. El portapapeles se conserva. |
 
+## Ventanas fijadas (*Pin to screen*)
+
+Pulsa **Fijar** en el aviso flotante o **Fijar última captura** en el menú de la bandeja para fijar una captura en pantalla con un borde fino en verde agua y sin consumir CPU en reposo. Puedes tener varias capturas fijadas simultáneamente e interactuar con cada una por separado:
+
+- **Mover:** arrastra con el botón izquierdo libremente por todo el escritorio virtual (incluidas coordenadas negativas en multimonitor).
+- **Escalar:** gira la rueda del ratón para redimensionar de `0.25x` a `4.0x` manteniendo la relación de aspecto.
+- **Opacidad:** usa **Ctrl + rueda** para ajustar entre `40 %` y `100 %`.
+- **Cerrar:** pasa el ratón por encima para mostrar el botón discreto **×**, pulsa **Esc** cuando la ventana fijada tenga el foco o elige **Cerrar** en su menú contextual.
+- **Menú contextual (clic derecho):** ofrece **Copiar imagen**, **Abrir en fastview**, **Editar en fastview**, el submenú **Opacidad** (`100 %`, `80 %`, `60 %`) y **Cerrar**.
+
 ## Integración con fastview
 
 Para probar ambos programas desde sus repositorios hermanos, ejecuta esto en PowerShell desde el directorio de fastshot después de compilar ambos ejecutables.
@@ -36,7 +46,7 @@ Copy-Item -LiteralPath ..\fastview\target\release\fastview.exe -Destination .\ta
 .\target\release\fastshot.exe --capture
 ```
 
-Selecciona una región y pulsa la miniatura. El visor solo se inicia cuando solicitas abrir la imagen. El orden de búsqueda es `viewer_path`, `fastview.exe` junto a fastshot, los directorios de `PATH` y, por último, la aplicación de Windows asociada a PNG.
+Selecciona una región y pulsa la miniatura para abrir, o pulsa **Editar** para iniciar `fastview.exe --edit "<ruta>"`. El visor solo se inicia cuando solicitas abrir o editar la imagen. El orden de búsqueda es `viewer_path`, `fastview.exe` junto a fastshot, los directorios de `PATH` y, por último, la aplicación de Windows asociada a PNG como respaldo del sistema (incluyendo **Editar** si no se encuentra `fastview`).
 
 También puedes dejar los binarios separados y poner una ruta absoluta en la configuración, por ejemplo `viewer_path = 'E:\proyectos-rust\fastview\target\release\fastview.exe'`. Las comillas simples de TOML conservan las barras invertidas.
 
@@ -57,7 +67,8 @@ open_mode = "toast_click"
 - El menú ofrece `Alt+Shift+S`, `Ctrl+Alt+S`, `Ctrl+Shift+X`, `Ctrl+Shift+A` y `PrintScreen`. En el archivo se pueden combinar Ctrl, Alt, Shift y Win con una letra, un dígito, una tecla de función o Impr Pant. Windows puede reservar algunas combinaciones.
 - Con `save_dir` vacío se usa la carpeta de capturas definida por Windows, incluso si está redirigida. Si no se localiza se intenta `Pictures\Screenshots` desde Imágenes o el perfil de usuario. Para cambiarla se recomienda una ruta absoluta.
 - Los archivos se publican como `fastshot_YYYY-MM-DD_HH-MM-SS.png` con hora local. Las colisiones reciben sufijos `-1`, `-2` y sucesivos. Una escritura fallida descarta el temporal. Los errores de disco y portapapeles se avisan por separado en la bandeja.
-- Con `save_to_disk = false` se conserva solo la última selección en memoria además del portapapeles. **Abrir carpeta** abre la carpeta configurada. Al pedir ver la imagen desde el aviso o la bandeja se escribe un PNG en `%TEMP%\fastshot\`. El archivo queda allí para que el visor pueda leerlo. Puedes borrarlo una vez cerrado el visor.
+- Con `save_to_disk = false` se conserva solo la última selección en memoria además del portapapeles. **Abrir carpeta** abre la carpeta configurada. Al pedir abrir o editar la imagen desde el aviso, una ventana fijada o la bandeja se escribe un PNG en `%TEMP%\fastshot\`.
+- Al arrancar y al salir limpiamente, `fastshot` limpia automáticamente `%TEMP%\fastshot\` eliminando únicamente archivos propios `fastshot_*.png` con más de **24 horas** de antigüedad, sin tocar subcarpetas ni otros archivos, ignorando archivos bloqueados y respetando el archivo activo del aviso actual durante la sesión.
 - `toast_duration_secs` se expresa en segundos enteros positivos. La v0.1 admite únicamente `open_mode = "toast_click"`.
 
 Fastshot no inicia conexiones de red, no se instala al inicio de Windows y no usa hooks de teclado. Registra el atajo con `RegisterHotKey` y espera mensajes con `GetMessageW`. El escritorio completo se mantiene en memoria solo durante la selección. El portapapeles de Windows y las carpetas que elijas pueden tener sus propias políticas de historial o sincronización.

@@ -27,6 +27,7 @@ pub const TRAY: u32 = WM_APP + 3;
 pub const RESTORE_TRAY: u32 = WM_APP + 4;
 pub const PAINT_FAILED: u32 = WM_APP + 5;
 pub const TRAY_EVENT: u32 = WM_APP + 6;
+pub const CAPTURE_LOST: u32 = WM_APP + 7;
 pub const CONTROL: PCWSTR = w!("fastshot.Control.v1");
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 // GetGuiResources cuenta todo el proceso, incluso si las pruebas usan hilos distintos.
@@ -193,7 +194,7 @@ pub fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
     }
 }
 
-fn blit(dest: HDC, source: HDC, r: RECT) -> io::Result<()> {
+pub(crate) fn blit(dest: HDC, source: HDC, r: RECT) -> io::Result<()> {
     let (x, y) = (r.left, r.top);
     if r.right <= x || r.bottom <= y {
         return Ok(());
@@ -590,6 +591,43 @@ unsafe extern "system" fn wnd_proc<T: Frame>(
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+pub struct PopupMenu(pub HMENU);
+
+impl PopupMenu {
+    pub fn new() -> io::Result<Self> {
+        let handle = unsafe { CreatePopupMenu() };
+        if handle.is_null() {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(Self(handle))
+        }
+    }
+
+    pub fn append(&self, id: usize, text: &str, flags: MENU_ITEM_FLAGS) -> io::Result<()> {
+        unsafe {
+            check(
+                AppendMenuW(self.0, flags, id, wide(text).as_ptr()),
+                "Preparar menú",
+            )
+        }
+    }
+
+    pub fn append_submenu(&self, submenu: PopupMenu, text: &str) -> io::Result<()> {
+        self.append(submenu.0 as usize, text, MF_POPUP)?;
+        // El menú raíz destruye los submenús incorporados.
+        std::mem::forget(submenu);
+        Ok(())
+    }
+}
+
+impl Drop for PopupMenu {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyMenu(self.0);
         }
     }
 }

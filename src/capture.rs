@@ -128,6 +128,7 @@ impl Desktop {
 }
 
 /// BGRX de 32 bits, de arriba abajo. Solo conserva la zona elegida.
+#[derive(Clone)]
 pub struct Shot {
     pub width: i32,
     pub height: i32,
@@ -180,6 +181,29 @@ impl Shot {
             GetLocalTime(&mut time);
         }
         self.save_at(dir, time)
+    }
+
+    pub fn load_png(path: &Path) -> io::Result<Self> {
+        if !path.is_file() {
+            return Err(io::Error::other(
+                "La última captura ya no está en su carpeta.",
+            ));
+        }
+        let rgba = image::open(path).map_err(io::Error::other)?.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        let raw = rgba.into_raw();
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(raw.len())
+            .map_err(io::Error::other)?;
+        for px in raw.as_chunks::<4>().0 {
+            pixels.extend_from_slice(&[px[2], px[1], px[0], 0]);
+        }
+        Ok(Self {
+            width: i32::try_from(width).map_err(io::Error::other)?,
+            height: i32::try_from(height).map_err(io::Error::other)?,
+            pixels,
+        })
     }
 
     fn save_at(&self, dir: &Path, time: SYSTEMTIME) -> io::Result<PathBuf> {
@@ -337,6 +361,13 @@ mod tests {
         assert_eq!(image.dimensions(), (4, 4));
         assert_eq!(image.get_pixel(0, 0).0, [200, 7, 10]);
         assert_eq!(image.get_pixel(3, 3).0, [200, 7, 37]);
+
+        let dir = storage::test_dir("roundtrip-png");
+        let saved = shot.save(&dir).unwrap();
+        let loaded = Shot::load_png(&saved).unwrap();
+        assert_eq!((loaded.width, loaded.height), (shot.width, shot.height));
+        assert_eq!(loaded.pixels, shot.pixels);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

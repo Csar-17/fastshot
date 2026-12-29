@@ -1,6 +1,6 @@
 use crate::{
     hotkey::{Hotkey, PRESETS},
-    ui::{self, wide},
+    ui::{self, PopupMenu},
 };
 use std::{io, ptr::null};
 use windows_sys::Win32::{
@@ -12,6 +12,7 @@ use windows_sys::Win32::{
 pub enum Command {
     Capture,
     Open,
+    Pin,
     Folder,
     SetHotkey(&'static str),
     ToggleSave,
@@ -78,7 +79,7 @@ impl Tray {
         save: bool,
         has_last: bool,
     ) -> io::Result<Option<Command>> {
-        let menu = Menu::new()?;
+        let menu = PopupMenu::new()?;
         let key = current.map_or_else(|| "Sin atajo".into(), |v| v.to_string());
         menu.append(1, &format!("Capturar región\t{key}"), MF_STRING)?;
         menu.append(
@@ -86,9 +87,14 @@ impl Tray {
             "Abrir última captura en fastview",
             if has_last { MF_ENABLED } else { MF_GRAYED },
         )?;
+        menu.append(
+            7,
+            "Fijar última captura",
+            if has_last { MF_ENABLED } else { MF_GRAYED },
+        )?;
         menu.append(3, "Abrir carpeta de capturas", MF_STRING)?;
         menu.append(0, "", MF_SEPARATOR)?;
-        let keys = Menu::new()?;
+        let keys = PopupMenu::new()?;
         for (i, preset) in PRESETS.iter().enumerate() {
             let label = if *preset == "PrintScreen" {
                 "Impr Pant"
@@ -105,8 +111,7 @@ impl Tray {
                 },
             )?;
         }
-        menu.append(keys.0 as usize, "Atajo global", MF_POPUP)?;
-        std::mem::forget(keys); // El menú raíz destruye los submenús incorporados.
+        menu.append_submenu(keys, "Atajo global")?;
         menu.append(
             4,
             "Guardar copia en disco",
@@ -135,6 +140,7 @@ impl Tray {
         Ok(match cmd {
             1 => Some(Command::Capture),
             2 => Some(Command::Open),
+            7 => Some(Command::Pin),
             3 => Some(Command::Folder),
             4 => Some(Command::ToggleSave),
             5 => Some(Command::Config),
@@ -152,34 +158,6 @@ impl Drop for Tray {
     fn drop(&mut self) {
         unsafe {
             Shell_NotifyIconW(NIM_DELETE, &self.data());
-        }
-    }
-}
-
-struct Menu(HMENU);
-impl Menu {
-    fn new() -> io::Result<Self> {
-        let handle = unsafe { CreatePopupMenu() };
-        if handle.is_null() {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(Self(handle))
-        }
-    }
-
-    fn append(&self, id: usize, text: &str, flags: MENU_ITEM_FLAGS) -> io::Result<()> {
-        unsafe {
-            ui::check(
-                AppendMenuW(self.0, flags, id, wide(text).as_ptr()),
-                "Preparar menú",
-            )
-        }
-    }
-}
-impl Drop for Menu {
-    fn drop(&mut self) {
-        unsafe {
-            DestroyMenu(self.0);
         }
     }
 }
