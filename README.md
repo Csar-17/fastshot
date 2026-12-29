@@ -6,6 +6,8 @@ Capturas de región, ventana y pantalla para Windows 10 y 11 x64. Pulsa **Alt + 
 
 ## Uso rápido
 
+> **Nota sobre Windows SmartScreen:** los ejecutables de *Releases* no incluyen firma digital comercial, por lo que Windows puede mostrar una advertencia al abrirlos por primera vez (*Más información → Ejecutar de todas formas*). El código fuente completo está disponible en este repositorio si prefieres compilarlo tú mismo.
+
 1. Ejecuta `fastshot.exe`. Su icono aparece en el área de notificación de Windows.
 2. Pulsa el atajo, haz clic en el icono o ejecuta `fastshot.exe --capture`. Si ya está abierto, la segunda instancia envía la solicitud a la primera y termina.
 3. Arrastra el botón izquierdo para capturar una región o elige otro modo en la barra superior. El rótulo muestra el tamaño en píxeles físicos.
@@ -97,3 +99,10 @@ El resultado es `target\release\fastshot.exe`. La configuración local de Cargo 
 La captura GDI es de 8 bits por canal. Algunas superficies protegidas, escritorios seguros y contenidos HDR pueden aparecer negros o con colores diferentes. La codificación y la escritura en disco se realizan en el hilo de interfaz, por lo que un recorte grande o un destino lento pueden demorar el siguiente atajo. El programa permanece en la bandeja después de usar `--capture`. Para cerrarlo, selecciona **Salir**.
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para las pruebas manuales. Distribuido bajo la [licencia MIT](LICENSE).
+
+## Otras herramientas de la suite
+
+- [`fastview`](https://github.com/Csar-17/fastview) — visor de imágenes ligero (`glow`).
+- [`cleanboot`](https://github.com/Csar-17/cleanboot) — gestor reversible de inicio, tareas y servicios.
+- [`linkpull`](https://github.com/Csar-17/linkpull) — descargador de vídeo/audio sobre `yt-dlp` y `ffmpeg`.
+- [`logpeek`](https://github.com/Csar-17/logpeek) — visor de logs pesados *(en pausa en `v0.1.0`)*.
